@@ -14,7 +14,23 @@ private enum SearchRegex {
     static let spaceRegex = "\\p{Z}+"
     /// Match unicode categories Marks (M), Punctuation (P), Symbols (S), Control (C) and Arabic Tatweel character.
     static let invalidSearchRegex = "[\\p{M}\\p{P}\\p{S}\\p{C}\u{0640}]"
-    static let arabicSimilarityRegex = "[\u{0627}\u{0623}\u{0621}\u{062a}\u{0629}\u{0647}\u{0649}\u{0626}]"
+    /// Fold Urdu/Farsi/Pashto keyboard letters to the Arabic form used by the Quran text
+    /// (Persian-only consonants گ پ چ ژ have no Quranic equivalent and are omitted).
+    static let foreignLetterCanonicalization: [Character: Character] = [
+        "\u{06cc}": "\u{064a}", // ی → ي
+        "\u{06d2}": "\u{064a}", // ے → ي
+        "\u{06d0}": "\u{064a}", // ې → ي
+        "\u{06cd}": "\u{064a}", // ۍ → ي
+        "\u{06a9}": "\u{0643}", // ک → ك
+        "\u{06aa}": "\u{0643}", // ڪ → ك
+        "\u{06be}": "\u{0647}", // ھ → ه
+        "\u{06c1}": "\u{0647}", // ہ → ه
+        "\u{06c0}": "\u{0647}", // ۀ → ه
+        "\u{06c3}": "\u{0629}", // ۃ → ة
+        "\u{06ba}": "\u{0646}", // ں → ن
+    ]
+    static let arabicSimilarityRegex =
+        "[\u{0627}\u{0623}\u{0621}\u{062a}\u{0629}\u{0647}\u{0649}\u{0626}\u{064a}\u{0643}\u{0646}]"
     static let arabicSimilarityReplacements: [Character: String] = [
         // given: ا
         // match: آأإاﻯ
@@ -33,20 +49,32 @@ private enum SearchRegex {
         "\u{062a}": "\u{062a}\u{0629}",
 
         // given: ﺓ
-        // match: ﺓتﻫ
-        "\u{0629}": "\u{0629}\u{062a}\u{0647}",
+        // match: ﺓتﻫۃ
+        "\u{0629}": "\u{0629}\u{062a}\u{0647}\u{06c3}",
 
         // given: ه
-        // match: ةه
-        "\u{0647}": "\u{0647}\u{0629}",
+        // match: ةهھہۀ
+        "\u{0647}": "\u{0647}\u{0629}\u{06be}\u{06c1}\u{06c0}",
 
         // given: ﻯ
-        // match: ﻯي
-        "\u{0649}": "\u{0649}\u{064a}",
+        // match: ﻯيیےېۍ
+        "\u{0649}": "\u{0649}\u{064a}\u{06cc}\u{06d2}\u{06d0}\u{06cd}",
 
         // given: ئ
-        // match: ئﻯي
-        "\u{0626}": "\u{0626}\u{0649}\u{064a}",
+        // match: ئﻯيیے
+        "\u{0626}": "\u{0626}\u{0649}\u{064a}\u{06cc}\u{06d2}",
+
+        // given: ي
+        // match: ﻯيیےېۍ
+        "\u{064a}": "\u{0649}\u{064a}\u{06cc}\u{06d2}\u{06d0}\u{06cd}",
+
+        // given: ك
+        // match: كکڪ
+        "\u{0643}": "\u{0643}\u{06a9}\u{06aa}",
+
+        // given: ن
+        // match: نں
+        "\u{0646}": "\u{0646}\u{06ba}",
     ]
 }
 
@@ -142,11 +170,17 @@ extension String {
     func removeInvalidSearchCharacters() -> String {
         var cleanedTerm = replacingOccurrences(of: SearchRegex.invalidSearchRegex, with: "", options: .regularExpression)
             .replacingOccurrences(of: SearchRegex.spaceRegex, with: " ", options: .regularExpression)
-
+            .canonicalizingForeignArabicLetters()
         if let upTo = cleanedTerm.index(cleanedTerm.startIndex, offsetBy: 1000, limitedBy: cleanedTerm.endIndex) {
             cleanedTerm = String(cleanedTerm[..<upTo])
         }
         return cleanedTerm.lowercased()
+    }
+
+    /// Rewrite Urdu/Farsi/Pashto letter variants to their Arabic codepoint so that
+    /// queries typed on non-Arabic keyboards match the canonical Arabic Quran text.
+    func canonicalizingForeignArabicLetters() -> String {
+        String(map { SearchRegex.foreignLetterCanonicalization[$0] ?? $0 })
     }
 
     func caseInsensitiveComponents(separatedBy separator: NSRegularExpression) -> [Substring] {
